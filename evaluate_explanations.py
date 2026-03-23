@@ -1,3 +1,4 @@
+import fcntl
 import argparse
 import copy
 import json
@@ -27,6 +28,11 @@ def args_parser():
     parser.add_argument("--save_path", type=str, default=None, help="path to save results")
     parser.add_argument("--explanations_path", type=str, required=True)
     parser.add_argument("--mask_to_eval", type=str, default="node", choices=["node", "edge"])
+    parser.add_argument("--summary_path", type=str, default=None,
+                        help="Append one JSON line per run to this .jsonl file (safe under parallel runs).")
+    parser.add_argument("--tag_json", type=str, default=None,
+                        help="Optional JSON string with extra fields to include (e.g. task/model/split).")
+
     args = parser.parse_args()
     return args
 
@@ -141,6 +147,32 @@ def main():
     metric_empty_ex = np.mean(empty_ex)
     print(f"Non empty: {num_non_empty_ex} | Avg: {metric_non_empty_ex:.4f}")
     print(f"Empty: {num_empty_ex} | Avg: {metric_empty_ex:.4f}")
+
+    if args.summary_path is not None:
+        extra = json.loads(args.tag_json) if args.tag_json else {}
+        row = {
+            **extra,
+            "explanations_path": args.explanations_path,
+            "task": task,
+            "split": int(loaded["model_args"]["split"]),
+            "mask_to_eval": args.mask_to_eval,
+            "metric": metric_fn.__name__,
+            "n_total": int(len(explanations)),
+            "frac_non_empty": float(num_non_empty_ex),
+            "frac_empty": float(num_empty_ex),
+            "avg_non_empty": float(metric_non_empty_ex) if len(non_empty_ex) else float("nan"),
+            "avg_empty": float(metric_empty_ex) if len(empty_ex) else float("nan"),
+            "f1": float(loaded["f1"]) if loaded.get("f1") is not None else None,
+        }
+
+        os.makedirs(os.path.dirname(args.summary_path), exist_ok=True)
+        with open(args.summary_path, "a") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            f.write(json.dumps(row) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+            fcntl.flock(f, fcntl.LOCK_UN)
+
 
     if args.save_path is not None:
         torch.save(

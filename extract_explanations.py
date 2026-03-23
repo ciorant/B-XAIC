@@ -52,6 +52,7 @@ EXPLAINERS = [
     "PGMExplainer",
     "FlowX",
     "SubgraphX",
+    "EdgeSHAPer"
 ]
 
 
@@ -114,6 +115,9 @@ class Wrap(nn.Module):
         
 def main():
     args = args_parser()
+    if args.explainer_type == "EdgeSHAPer":
+        print("Forcing batch_size=1 for EdgeSHAPer compatibility.")
+        args.batch_size = 1
     if args.node_mask_type == "none":
         args.node_mask_type = None
     if args.edge_mask_type == "none":
@@ -127,7 +131,7 @@ def main():
     loaded_args = loaded["args"]
 
     dataset = XAIMolecularDataset("data", loaded_args["task"], explanations=True)
-    train_idxs, val_idxs, test_idxs = dataset.get_splits(loaded_args["split"], old=True)
+    train_idxs, val_idxs, test_idxs = dataset.get_splits(loaded_args["split"])
 
     dataset_train, dataset_val, dataset_test = (
         Subset(dataset, train_idxs),
@@ -320,6 +324,12 @@ def main():
         )
         print(f"Saved to {args.save_path}")
         exit(0)
+
+    elif args.explainer_type == "EdgeSHAPer":
+        algorithm = CaptumExplainer("ShapleyValueSampling", n_samples=args.n_samples)
+        args.node_mask_type = None
+        args.edge_mask_type = "object"
+        print(f"Configured EdgeShaper with n_samples={args.n_samples}")
 
     else:
         algorithm = CaptumExplainer(args.explainer_type)
